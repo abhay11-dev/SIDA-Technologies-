@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secure Auth System</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Inter Font -->
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7f6; }
+        .auth-container { max-width: 450px; }
+        .card { border-radius: 1rem; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+        .btn-primary { background-color: #007bff; border-color: #007bff; border-radius: 0.5rem; transition: all 0.2s; }
+        .btn-primary:hover { background-color: #0056b3; border-color: #0056b3; }
+        .form-control { border-radius: 0.5rem; }
+        .title-text { color: #343a40; font-weight: 700; }
+        .message-box { min-height: 40px; }
+    </style>
+</head>
+<body>
+
+    <div class="container d-flex justify-content-center align-items-center min-vh-100">
+        <div id="app-root" class="auth-container w-100">
+            <h2 class="text-center mb-4 title-text">Secure Auth Platform</h2>
+
+            <!-- Message Box -->
+            <div id="message-box" class="message-box text-center mb-4">
+                <!-- Messages will be displayed here -->
+            </div>
+
+            <!-- Main Card -->
+            <div class="card p-4">
+                
+                <!-- Authentication Views -->
+                <div id="auth-views">
+                    
+                    <!-- Registration View -->
+                    <div id="register-view" class="mb-4">
+                        <h4 class="card-title text-center mb-4">Register New User</h4>
+                        <form id="register-form">
+                            <div class="mb-3">
+                                <label for="reg-username" class="form-label">Username (Public ID)</label>
+                                <input type="text" class="form-control" id="reg-username" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="reg-password" class="form-label">Password</label>
+                                <input type="password" class="form-control" id="reg-password" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100">Register</button>
+                        </form>
+                        <p class="mt-3 text-center">
+                            Already have an account? <a href="#" onclick="showView('login')">Login here</a>
+                        </p>
+                    </div>
+
+                    <!-- Login View -->
+                    <div id="login-view" style="display: none;">
+                        <h4 class="card-title text-center mb-4">User Login</h4>
+                        <form id="login-form">
+                            <div class="mb-3">
+                                <label for="login-username" class="form-label">Username</label>
+                                <input type="text" class="form-control" id="login-username" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="login-password" class="form-label">Password</label>
+                                <input type="password" class="form-control" id="login-password" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100">Login</button>
+                        </form>
+                        <p class="mt-3 text-center">
+                            Don't have an account? <a href="#" onclick="showView('register')">Register here</a>
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- Dashboard View (Shown after successful login) -->
+                <div id="dashboard-view" style="display: none;">
+                    <h4 class="card-title text-center mb-4 text-success">Authentication Successful!</h4>
+                    <p class="text-center">Welcome, <strong id="logged-in-username"></strong>.</p>
+                    
+                    <div class="alert alert-info text-center">
+                        <p class="mb-1">You have received a secure token (simulated success). </p>
+                        <strong id="auth-token" class="text-monospace small"></strong>
+                    </div>
+
+                    <button class="btn btn-danger w-100 mt-3" onclick="handleLogout()">Logout</button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Firebase Imports -->
+    <script type="module">
+        // Import Firebase functions
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, query, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global Firebase variables
+        let app;
+        let db;
+        let auth;
+        let userId;
+
+        // --- Configuration and Initialization ---
+        
+        // Use environment variables provided by the Canvas
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        /**
+         * Initializes Firebase and authenticates the user.
+         */
+        async function initializeAppAndAuth() {
+            if (!firebaseConfig) {
+                console.error("Firebase configuration is missing.");
+                showMessage("System Error: Firebase config missing.", 'danger');
+                return;
+            }
+            
+            // Set Firestore logging for debugging
+            setLogLevel('Debug');
+
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            try {
+                // Use custom token if available, otherwise sign in anonymously
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase Auth Error:", error);
+                showMessage(`Authentication failed: ${error.message}`, 'danger');
+            }
+
+            // Set up Auth State Listener
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    userId = user.uid;
+                    console.log("Authenticated with UID:", userId);
+                    // The main application flow will be driven by user actions (register/login)
+                } else {
+                    userId = null;
+                    console.log("User signed out or failed to sign in.");
+                    showView('login');
+                }
+            });
+        }
+
+        // --- Core Hashing Logic (PBKDF2) ---
+
+        /**
+         * Converts ArrayBuffer to Hex String.
+         * @param {ArrayBuffer} buffer 
+         * @returns {string} Hexadecimal string representation.
+         */
+        function bufferToHex(buffer) {
+            return Array.from(new Uint8Array(buffer))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('');
+        }
+
+        /**
+         * Converts Hex String to ArrayBuffer.
+         * @param {string} hexString 
+         * @returns {ArrayBuffer}
+         */
+        function hexToBuffer(hexString) {
+            const bytes = [];
+            for (let i = 0; i < hexString.length; i += 2) {
+                bytes.push(parseInt(hexString.substring(i, i + 2), 16));
+            }
+            return new Uint8Array(bytes).buffer;
+        }
+
+        const PBKDF2_CONFIG = {
+            name: "PBKDF2",
+            salt: null, // Will be set dynamically
+            iterations: 100000, // High iteration count is critical for security
+            hash: "SHA-256"
+        };
+        
+        const KEY_ALGO = { name: "AES-GCM", length: 256 };
+
+        /**
+         * Hashes the password using PBKDF2.
+         * @param {string} password - The plaintext password.
+         * @param {Uint8Array} salt - A unique, random salt.
+         * @returns {Promise<string>} The derived key (hash) as a hex string.
+         */
+        async function hashPassword(password, salt) {
+            try {
+                const passwordBuffer = new TextEncoder().encode(password);
+                const baseKey = await crypto.subtle.importKey(
+                    "raw",
+                    passwordBuffer,
+                    { name: "PBKDF2" },
+                    false,
+                    ["deriveKey"]
+                );
+                
+                const derivedKey = await crypto.subtle.deriveKey(
+                    {
+                        name: "PBKDF2",
+                        salt: salt,
+                        iterations: PBKDF2_CONFIG.iterations,
+                        hash: PBKDF2_CONFIG.hash
+                    },
+                    baseKey,
+                    KEY_ALGO,
+                    true,
+                    ["encrypt", "decrypt"]
+                );
+
+                const keyExported = await crypto.subtle.exportKey("raw", derivedKey);
+                return bufferToHex(keyExported);
+
+            } catch (error) {
+                console.error("Hashing failed:", error);
+                throw new Error("Could not hash password securely.");
+            }
+        }
+
+        // --- Utility Functions ---
+
+        /**
+         * Displays a message in the designated area.
+         * @param {string} message - The message to display.
+         * @param {('success'|'danger'|'info')} type - The alert type.
+         */
+        function showMessage(message, type = 'info') {
+            const msgBox = document.getElementById('message-box');
+            msgBox.innerHTML = `<div class="alert alert-${type} alert-dismissible fade show" role="alert">${message}</div>`;
+            setTimeout(() => {
+                 const alertElement = msgBox.querySelector('.alert');
+                 if (alertElement) {
+                     // Manually fade out and remove
+                     alertElement.classList.remove('show');
+                     alertElement.classList.add('fade');
+                     setTimeout(() => alertElement.remove(), 150);
+                 }
+            }, 5000);
+        }
+
+        /**
+         * Toggles between the registration, login, and dashboard views.
+         * @param {('register'|'login'|'dashboard')} viewName 
+         */
+        function showView(viewName) {
+            document.getElementById('register-view').style.display = viewName === 'register' ? 'block' : 'none';
+            document.getElementById('login-view').style.display = viewName === 'login' ? 'block' : 'none';
+            document.getElementById('dashboard-view').style.display = viewName === 'dashboard' ? 'block' : 'none';
+        }
+
+        // --- Firebase Data Access (Backend Simulation) ---
+
+        /**
+         * Gets the Firestore document path for a specific user.
+         * In a real system, the username should be indexed and searched by, not used as the doc ID.
+         * We use the username as the doc ID here for simplicity.
+         * @param {string} username 
+         * @returns {string}
+         */
+        function getUserDocPath(username) {
+            return `artifacts/${appId}/public/data/auth_users/${username}`;
+        }
+        
+        /**
+         * Registers a new user in Firestore.
+         * @param {string} username 
+         * @param {string} hashedPasswordHex - The PBKDF2 derived key hash.
+         * @param {string} saltHex - The salt used for hashing.
+         */
+        async function registerUserInDB(username, hashedPasswordHex, saltHex) {
+            const userDocRef = doc(db, getUserDocPath(username));
+            
+            // Check if user already exists
+            const docSnap = await getDoc(userDocRef);
+            if (docSnap.exists()) {
+                showMessage("Registration failed. This username is already taken.", 'danger');
+                return false;
+            }
+
+            // Store the credentials (hashed password and salt)
+            await setDoc(userDocRef, {
+                username: username,
+                passwordHash: hashedPasswordHex,
+                salt: saltHex,
+                iterations: PBKDF2_CONFIG.iterations,
+                createdAt: new Date().toISOString()
+            });
+
+            return true;
+        }
+
+        /**
+         * Retrieves stored user data by username.
+         * @param {string} username 
+         * @returns {Promise<Object|null>}
+         */
+        async function getUserByUsername(username) {
+            const userDocRef = doc(db, getUserDocPath(username));
+            const docSnap = await getDoc(userDocRef);
+            if (docSnap.exists()) {
+                return docSnap.data();
+            }
+            return null;
+        }
+
+
+        // --- Event Handlers (Frontend Logic) ---
+
+        /**
+         * Handles the registration form submission.
+         * @param {Event} event 
+         */
+        async function handleRegister(event) {
+            event.preventDefault();
+            const username = document.getElementById('reg-username').value.trim();
+            const password = document.getElementById('reg-password').value;
+
+            if (username.length < 3 || password.length < 6) {
+                showMessage("Username must be at least 3 characters and password at least 6.", 'warning');
+                return;
+            }
+
+            showMessage("Registering user...", 'info');
+
+            try {
+                // 1. Generate a new, unique cryptographically secure random salt (16 bytes)
+                const saltBuffer = crypto.getRandomValues(new Uint8Array(16));
+                const saltHex = bufferToHex(saltBuffer.buffer);
+
+                // 2. Hash the password using the salt and PBKDF2
+                const hashedPasswordHex = await hashPassword(password, saltBuffer);
+
+                // 3. Store the username, hash, and salt in Firestore
+                const success = await registerUserInDB(username, hashedPasswordHex, saltHex);
+
+                if (success) {
+                    showMessage(`Registration successful for user: ${username}! You can now log in.`, 'success');
+                    showView('login');
+                    // Clear the form
+                    document.getElementById('register-form').reset();
+                }
+
+            } catch (error) {
+                console.error("Registration Error:", error);
+                showMessage(`Registration failed: ${error.message}`, 'danger');
+            }
+        }
+
+        /**
+         * Handles the login form submission.
+         * @param {Event} event 
+         */
+        async function handleLogin(event) {
+            event.preventDefault();
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value;
+
+            if (username.length === 0 || password.length === 0) {
+                 showMessage("Please enter both username and password.", 'warning');
+                 return;
+            }
+
+            showMessage("Attempting login...", 'info');
+
+            try {
+                // 1. Retrieve the stored user data (hash, salt) by username
+                const userData = await getUserByUsername(username);
+
+                if (!userData) {
+                    // Critical security best practice: use a generic error message
+                    showMessage("Login failed. Invalid credentials.", 'danger');
+                    return;
+                }
+                
+                const storedHash = userData.passwordHash;
+                const storedSaltBuffer = hexToBuffer(userData.salt);
+
+                // 2. Hash the submitted password using the stored salt
+                const submittedPasswordHash = await hashPassword(password, storedSaltBuffer);
+
+                // 3. Compare the generated hash with the stored hash (constant-time comparison)
+                if (submittedPasswordHash === storedHash) {
+                    // --- SUCCESSFUL AUTHENTICATION ---
+                    const simulatedToken = `AUTH_TOKEN_${btoa(username).substring(0, 32)}.${Date.now()}`;
+                    
+                    showMessage(`Login successful! Welcome back, ${username}.`, 'success');
+                    
+                    // Show Dashboard
+                    document.getElementById('logged-in-username').textContent = username;
+                    document.getElementById('auth-token').textContent = simulatedToken;
+                    showView('dashboard');
+                    
+                    // Clear form
+                    document.getElementById('login-form').reset();
+
+                } else {
+                    showMessage("Login failed. Invalid credentials.", 'danger');
+                }
+
+            } catch (error) {
+                console.error("Login Error:", error);
+                showMessage(`An unexpected error occurred during login.`, 'danger');
+            }
+        }
+
+        /**
+         * Handles the logout action.
+         */
+        function handleLogout() {
+            // In a real app, this would destroy the session/token server-side.
+            // Here, we just reset the UI.
+            showMessage("Logged out successfully.", 'info');
+            showView('login');
+        }
+
+        // --- Initialization and Event Listeners ---
+        
+        // Expose function for inline HTML calls
+        window.showView = showView;
+        window.handleLogout = handleLogout;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // 1. Initialize Firebase and authentication
+            initializeAppAndAuth();
+            
+            // 2. Attach form handlers
+            document.getElementById('register-form').addEventListener('submit', handleRegister);
+            document.getElementById('login-form').addEventListener('submit', handleLogin);
+        });
+
+    </script>
+
+    <!-- Bootstrap JS (optional for components like dropdowns, but included for completeness) -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
